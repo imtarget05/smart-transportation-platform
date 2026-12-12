@@ -124,7 +124,6 @@ def record_audit(db, actor: str, action: str, entity_type: str, entity_id: str, 
 
 
 def expire_hold(db, hold: SeatHold, now) -> None:
-    # Expiring a hold is a distinct, persistent audit event.
     hold.status = "expired"
     record_audit(db, hold.customer_id, "hold.expired", "hold", hold.id,
                  trip_id=hold.trip_id, seat_number=hold.seat_number)
