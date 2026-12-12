@@ -1,0 +1,6 @@
+profile = "lab"
+resource_suffix = "lab001"
+enable_cloud_resources = false
+enable_cloudflare_rules = false
+enable_cloudflare_tunnel = false
+enable_managed_postgres = false

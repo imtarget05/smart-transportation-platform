@@ -1,0 +1,7 @@
+# Terraform plan
+
+Terraform source is now present under `infra/terraform`. No Terraform state exists and no apply has been run. Do not apply until subscription, region and cost are reviewed.
+
+Proposed modules: `resource-group`, `network` (optional LAB), `container-apps`, `postgres-flexible-server`, `service-bus`, `storage`, `acr`, `key-vault`, `monitoring`, and separate Cloudflare DNS/WAF configuration. Inputs must distinguish `lab` and `production_reference`; modules should accept existing resource IDs to avoid duplicate shared infrastructure. Remote state requires a separately approved storage account and state locking. CI uses GitHub OIDC federated credentials, not long-lived client secrets. Use plan-only CI until explicit approval.
+
+LAB and production reference files default all cloud flags to false. The current source models Resource Group, ACR, Log Analytics, Container Apps, Storage, Service Bus, Key Vault, optional private PostgreSQL and Cloudflare cache/Tunnel DNS resources. Static review identified two deployment blockers: the default image is a sample image with no verified port-8000 health path, and the Container App uses system identity to pull from ACR while its AcrPull assignment is created after the app. Use a verified API image and pre-grant a user-assigned pull identity before deploying. ACA tunnel connector, Workers Static Assets, complete private endpoints for every Azure service, production service wiring, plan review and cost validation remain outstanding. No `terraform apply` has been run.

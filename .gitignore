@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.db
+.env
+# Local runtime and generated artifacts
+.env.*
+!.env.example
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+.env
+.env.*
+!.env.example
+node_modules/
+dist/

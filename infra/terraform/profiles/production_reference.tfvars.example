@@ -1,0 +1,8 @@
+profile = "production_reference"
+resource_suffix = "prod001"
+enable_cloud_resources = false
+enable_cloudflare_rules = false
+enable_cloudflare_tunnel = false
+enable_managed_postgres = false
+postgres_server_name = "replace-with-globally-unique-name"
+# Review every tier, network path, private endpoint, budget and recovery objective before enabling.

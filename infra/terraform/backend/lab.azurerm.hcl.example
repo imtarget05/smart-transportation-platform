@@ -1,0 +1,6 @@
+# Bootstrap this storage account separately after cost approval.
+resource_group_name  = "REPLACE_WITH_APPROVED_STATE_RESOURCE_GROUP"
+storage_account_name = "REPLACE_WITH_UNIQUE_STATE_STORAGE_ACCOUNT"
+container_name       = "tfstate"
+key                  = "transportation-lab.tfstate"
+use_azuread_auth     = true

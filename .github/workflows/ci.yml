@@ -1,0 +1,131 @@
+name: Transportation CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: transport
+          POSTGRES_USER: transport
+          POSTGRES_PASSWORD: transport
+        ports: [5433:5432]
+        options: >-
+          --health-cmd "pg_isready -U transport"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install and lint
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt ruff pip-audit
+          .venv/bin/ruff check --select E4,E7,E9,F app.py migrations tests seed.py
+          .venv/bin/pip-audit -r requirements.txt
+      - name: Migrate and run PostgreSQL acceptance tests
+        env:
+          DATABASE_URL: postgresql+psycopg://transport:transport@localhost:5433/transport
+          JWT_SECRET: test-only-key-for-ci-tests-not-production-1234567890
+          JWT_ISSUER: https://identity.test.invalid/
+          JWT_AUDIENCE: smart-transportation-api-tests
+          OAUTH_AUTHORIZATION_URL: https://identity.test.invalid/authorize
+          OAUTH_TOKEN_URL: https://identity.test.invalid/token
+        run: |
+          mkdir -p reports
+          .venv/bin/alembic upgrade head
+          .venv/bin/pytest -q --junitxml=reports/pytest.xml
+      - name: Build API image
+        run: docker build -t smart-transportation-platform:ci .
+      - name: API health, create trip, restart, and persistence
+        env:
+          DATABASE_URL: postgresql+psycopg://transport:transport@localhost:5433/transport
+          JWT_SECRET: test-only-key-for-ci-tests-not-production-1234567890
+          JWT_ISSUER: https://identity.test.invalid/
+          JWT_AUDIENCE: smart-transportation-api-tests
+          OAUTH_AUTHORIZATION_URL: https://identity.test.invalid/authorize
+          OAUTH_TOKEN_URL: https://identity.test.invalid/token
+        run: |
+          docker run -d --name transport-api-ci --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e JWT_SECRET="$JWT_SECRET" -e JWT_ISSUER="$JWT_ISSUER" \
+            -e JWT_AUDIENCE="$JWT_AUDIENCE" \
+            -e OAUTH_AUTHORIZATION_URL="$OAUTH_AUTHORIZATION_URL" \
+            -e OAUTH_TOKEN_URL="$OAUTH_TOKEN_URL" smart-transportation-platform:ci
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:8000/health && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health
+          body=$(python -c 'import json; from datetime import datetime, timedelta, timezone; print(json.dumps({"origin":"Ha Noi","destination":"Da Nang","departure_at":(datetime.now(timezone.utc)+timedelta(days=2)).isoformat(),"price_minor":350000,"seats":3}))')
+          token=$(python -c 'import jwt,os; from datetime import datetime,timedelta,timezone; print(jwt.encode({"sub":"ci-admin","role":"admin","iss":os.environ["JWT_ISSUER"],"aud":os.environ["JWT_AUDIENCE"],"exp":datetime.now(timezone.utc)+timedelta(minutes=5)},os.environ["JWT_SECRET"],algorithm="HS256"))')
+          trip_id=$(curl --fail --silent -H 'Content-Type: application/json' -H "Authorization: Bearer $token" -d "$body" http://127.0.0.1:8000/trips | python -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          docker restart transport-api-ci
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:8000/health >/dev/null && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/trips | python -c 'import json,sys; assert any(t["id"] == sys.argv[1] for t in json.load(sys.stdin))' "$trip_id"
+      - name: Terraform validation
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+        working-directory: infra/terraform
+      - run: terraform init -backend=false -input=false && terraform validate
+        working-directory: infra/terraform
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: json
+          output: reports/trivy-fs.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: smart-transportation-platform:ci
+          format: json
+          output: reports/trivy-image.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Trivy Terraform config scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          format: json
+          output: reports/trivy-config.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          config-path: .gitleaks.toml
+          args: --verbose --report-format json --report-path reports/gitleaks.json
+        continue-on-error: true
+      - name: Generate SBOM (Syft)
+        uses: anchore/sbom-action@v0
+        with:
+          image: smart-transportation-platform:ci
+          output-file: reports/sbom.spdx.json
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transportation-ci-reports
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove API test container
+        if: always()
+        run: docker rm -f transport-api-ci || true

@@ -1,0 +1,37 @@
+[rules]
+  [[rules]]
+  id = "azure-storage-account-connection-string"
+  regex = """(?i)(?:DefaultEndpointsProtocol|AccountKey|EndpointSuffix)=[^\s"]+"""
+  secretGroup = 1
+  description = "Azure Storage Account connection string"
+  [[rules]]
+  id = "generic-api-key"
+  regex = """(?i)(?:api[_-]?key|apikey)\s*[:=]\s*['\"]?([A-Za-z0-9_\-]{20,})['\"]?"""
+  secretGroup = 1
+  description = "Generic API key"
+  [[rules]]
+  id = "jwt-secret"
+  regex = """(?i)jwt[_-]?secret\s*[:=]\s*['\"]?([A-Za-z0-9_\-]{20,})['\"]?"""
+  secretGroup = 1
+  description = "JWT secret"
+  [[rules]]
+  id = "postgres-url"
+  regex = """postgres(?:ql)?\+psycopg://[^:\s]+:[^:\s]+@"""
+  secretGroup = 0
+  description = "PostgreSQL connection URL with credentials"
+  [[rules]]
+  id = "private-key"
+  regex = """-----BEGIN [A-Z ]*PRIVATE KEY-----"""
+  secretGroup = 0
+  description = "Private key"
+
+[paths]
+  ignore = [
+    ".env.example",
+    "reports/",
+    "node_modules/",
+    ".venv/",
+    "target/",
+    ".terraform/",
+    "*.lock",
+  ]

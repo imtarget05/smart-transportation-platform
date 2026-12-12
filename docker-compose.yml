@@ -1,0 +1,32 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: transport
+      POSTGRES_USER: transport
+      POSTGRES_PASSWORD: transport
+    ports: ["5433:5432"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U transport"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql+psycopg://transport:transport@db:5432/transport
+      HOLD_SECONDS: 600
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the local .env file}
+      JWT_ISSUER: ${JWT_ISSUER:?Set JWT_ISSUER in the local .env file}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?Set JWT_AUDIENCE in the local .env file}
+      OAUTH_AUTHORIZATION_URL: ${OAUTH_AUTHORIZATION_URL:?Set OAUTH_AUTHORIZATION_URL in the local .env file}
+      OAUTH_TOKEN_URL: ${OAUTH_TOKEN_URL:?Set OAUTH_TOKEN_URL in the local .env file}
+    command: sh -c "alembic upgrade head && uvicorn app:app --host 0.0.0.0 --port 8000"
+    ports: ["8002:8000"]
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  postgres_data:
