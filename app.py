@@ -123,6 +123,13 @@ def record_audit(db, actor: str, action: str, entity_type: str, entity_id: str, 
     db.add(AuditEvent(actor_id=actor, action=action, entity_type=entity_type, entity_id=entity_id, details=details))
 
 
+def expire_hold(db, hold: SeatHold, now) -> None:
+    # Expiring a hold is a distinct, persistent audit event.
+    hold.status = "expired"
+    record_audit(db, hold.customer_id, "hold.expired", "hold", hold.id,
+                 trip_id=hold.trip_id, seat_number=hold.seat_number)
+
+
 class TripIn(BaseModel):
     origin: str = Field(min_length=2)
     destination: str = Field(min_length=2)
@@ -254,7 +261,10 @@ def hold_seat(trip_id: str, payload: HoldIn, principal: Principal = Depends(cust
                 raise HTTPException(422, "Seat number is outside this vehicle")
             if engine.dialect.name == "postgresql":
                 db.execute(text("SELECT id FROM trips WHERE id = :id FOR UPDATE"), {"id": trip_id})
-            db.query(SeatHold).filter(SeatHold.trip_id == trip_id, SeatHold.status == "held", SeatHold.expires_at <= now).update({"status": "expired"}, synchronize_session=False)
+            expired = db.scalars(select(SeatHold).where(
+                SeatHold.trip_id == trip_id, SeatHold.status == "held", SeatHold.expires_at <= now)).all()
+            for h in expired:
+                expire_hold(db, h, now)
             existing = db.scalar(select(SeatHold).where(SeatHold.trip_id == trip_id, SeatHold.seat_number == payload.seat_number, SeatHold.status.in_(["held", "booked"])))
             if existing:
                 raise HTTPException(409, "Seat is already held or booked")
@@ -285,7 +295,7 @@ def confirm_hold(hold_id: str, principal: Principal = Depends(customer)):
         if hold.status == "booked":
             return {"hold_id": hold_id, "status": "booked"}
         if hold.status == "held" and hold.expires_at <= datetime.now(timezone.utc):
-            hold.status = "expired"
+            expire_hold(db, hold, datetime.now(timezone.utc))
         if hold.status != "held":
             raise HTTPException(409, "Hold is expired or no longer active")
         hold.status = "booked"
@@ -300,12 +310,28 @@ def cancel_hold(hold_id: str, principal: Principal = Depends(customer)):
         if hold.status == "cancelled":
             return {"hold_id": hold_id, "status": "cancelled"}
         if hold.status == "held" and hold.expires_at <= datetime.now(timezone.utc):
-            hold.status = "expired"
+            expire_hold(db, hold, datetime.now(timezone.utc))
         if hold.status not in {"held", "booked"}:
             raise HTTPException(409, "Hold is expired or no longer active")
         hold.status = "cancelled"
         record_audit(db, principal.subject, "hold.cancelled", "hold", hold.id)
     return {"hold_id": hold_id, "status": "cancelled"}
+
+
+@app.get("/holds")
+def list_holds(principal: Principal = Depends(customer)):
+    with Session() as db:
+        holds = db.scalars(select(SeatHold).where(SeatHold.customer_id == principal.subject).order_by(SeatHold.expires_at.desc())).all()
+        return [
+            {
+                "hold_id": h.id,
+                "trip_id": h.trip_id,
+                "seat_number": h.seat_number,
+                "status": h.status,
+                "expires_at": h.expires_at,
+            }
+            for h in holds
+        ]
 
 
 @app.get("/trips/{trip_id}/availability")
