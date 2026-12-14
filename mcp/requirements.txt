@@ -2,4 +2,4 @@ mcp==2.3.0
 PyJWT==2.10.1
 SQLAlchemy==2.0.36
 psycopg[binary]==3.2.3
-uvicorn==0.34.0
+uvicorn==0.56.0
