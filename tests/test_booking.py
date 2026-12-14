@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -78,11 +79,18 @@ def test_many_concurrent_claims_for_same_seat_have_one_winner(trip):
 
 def test_expired_hold_cannot_be_confirmed(trip):
     from sqlalchemy import text
-    from app import Session
+    from app import Session, AuditEvent
     held=client.post(f"/trips/{trip}/holds",json={"seat_number":3}).json()
     with Session.begin() as db:
         db.execute(text("UPDATE seat_holds SET expires_at = now() - interval '1 minute' WHERE id = :id"),{"id":held["hold_id"]})
     assert client.post(f"/holds/{held['hold_id']}/confirm").status_code == 409
+    history = client.get("/holds", headers=auth()).json()
+    expired = next(row for row in history if row["hold_id"] == held["hold_id"])
+    assert expired["status"] == "expired"
+    with Session() as db:
+        event = db.query(AuditEvent).filter_by(entity_id=held["hold_id"], action="hold.expired").one()
+        assert event.details["trip_id"] == trip
+        assert event.details["seat_number"] == 3
 
 def test_expired_hold_releases_seat_for_reuse(trip):
     from sqlalchemy import text
@@ -212,3 +220,51 @@ def test_trip_management_rejects_incompatible_seat_reduction(trip):
     assert client.patch(f"/trips/{trip}", json={"seats":2}, headers=auth("dispatcher", "admin")).status_code == 409
     assert client.post(f"/holds/{held['hold_id']}/confirm").status_code == 200
     assert client.post(f"/trips/{trip}/cancel", headers=auth("dispatcher", "admin")).status_code == 409
+
+
+def test_fleet_inspection_creates_work_order_and_mechanic_closes_it():
+    from app import Session, AuditEvent
+    suffix = uuid4().hex[:10]
+    vehicle_payload = {
+        "fleet_number": f"BUS-CMMS-{suffix}", "make_model": "Electric bus 12m", "registration": f"CMMS-{suffix}",
+    }
+    vehicle = client.post("/fleet/vehicles", json=vehicle_payload, headers=auth("fleet-admin", "admin"))
+    assert vehicle.status_code == 201, vehicle.text
+    assert client.post("/fleet/vehicles", json=vehicle_payload,
+                       headers=auth("fleet-admin", "admin")).status_code == 409
+    vehicle_id = vehicle.json()["id"]
+    payload = {
+        "vehicle_id": vehicle_id, "odometer_km": 12345,
+        "checklist": {"brakes": False, "lights": True},
+        "notes": "Driver pre-trip check", "defects": [{
+            "description": "Brake warning light stays on", "severity": "high",
+        }],
+    }
+    submitted = client.post("/fleet/inspections", json=payload,
+                            headers=auth("driver-7", "driver"))
+    assert submitted.status_code == 201, submitted.text
+    inspection_id = submitted.json()["id"]
+    driver_history = client.get("/fleet/inspections", headers=auth("driver-7", "driver")).json()
+    assert any(row["id"] == inspection_id and row["vehicle_id"] == vehicle_id for row in driver_history)
+    assert client.get("/fleet/inspections", headers=auth("driver-other", "driver")).json() == []
+    assert client.get("/fleet/inspections", headers=auth("customer-1", "customer")).status_code == 403
+    orders = client.get("/fleet/work-orders", headers=auth("mechanic-4", "mechanic")).json()
+    order = next(row for row in orders if row["vehicle_id"] == vehicle_id)
+    assert order["status"] == "open"
+    started = client.patch(f"/fleet/work-orders/{order['id']}", json={
+        "status": "in_progress", "assigned_to": "mechanic-4",
+    }, headers=auth("mechanic-4", "mechanic"))
+    assert started.status_code == 200, started.text
+    completed = client.patch(f"/fleet/work-orders/{order['id']}", json={
+        "status": "completed",
+    }, headers=auth("mechanic-4", "mechanic"))
+    assert completed.status_code == 200
+    assert completed.json()["completed_at"] is not None
+    assert client.patch(f"/fleet/work-orders/{order['id']}", json={
+        "status": "open",
+    }, headers=auth("mechanic-4", "mechanic")).status_code == 409
+    with Session() as db:
+        actions = [row[0] for row in db.query(AuditEvent.action).filter(
+            AuditEvent.entity_id.in_([vehicle_id, inspection_id, order["id"]])
+        ).all()]
+        assert {"vehicle.registered", "inspection.submitted", "work_order.updated"} <= set(actions)

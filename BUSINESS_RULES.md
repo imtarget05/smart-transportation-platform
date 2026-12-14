@@ -12,3 +12,13 @@
 - No cancellation deadline, fee or refund policy is defined because the business-domain research source was unavailable; this implementation does not invent one.
 - Trip creation requires the `admin` JWT role. Trip search and availability remain public.
 - Successful trip creation, hold creation, confirmation and cancellation write an audit event in the same database transaction. Events contain actor/action/entity and allowlisted metadata only, never bearer tokens.
+- Fleet numbers and registration identifiers are unique. Only admins register vehicles.
+- Drivers submit inspections for active fleet vehicles with non-negative odometer readings and a non-empty checklist. Drivers may read only inspections they submitted; admins and mechanics may read all inspections.
+- Every inspection defect has a bounded severity (`low`, `medium`, `high`, `critical`) and atomically creates one open work order for that vehicle.
+- Mechanics and admins may assign and update work orders. Completion records a timestamp; completed work orders cannot be reopened. Fleet registration, inspection submission and work-order updates are audited transactionally.
+# Maintenance knowledge and reporting
+
+- Only admins can ingest or rebuild data-mart facts. Knowledge documents declare permitted roles; retrieval and document listing enforce that ACL.
+- Knowledge answers are grounded in retrieved chunks and include citations. The service refuses recognized prompt-injection requests and queries below the configured evidence score. The local mode returns extractive text and does not invoke a language model.
+- MCP exposes read-only fleet/workshop data. Fleet summaries require the `fleet:read` scope; detailed work orders additionally require `workshop:read` (admin/mechanic roles). MCP calls never change operational state.
+- Daily analytics are grouped by the database timestamp's date and can be rebuilt over at most 366 days per request.

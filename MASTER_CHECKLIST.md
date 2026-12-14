@@ -19,10 +19,12 @@ Current status: local business acceptance is verified. GitHub hosted CI and clou
 - [x] Admin trip update and cancellation with ownership/role authorization, transactional audit, and PostgreSQL migration
 - [x] Trip cancellation protects confirmed bookings, cancels open holds, and is idempotent
 - [x] Seat-count updates reject reductions below occupied seats; public listing/availability excludes cancelled trips
-- [x] PostgreSQL acceptance retains 10 baseline tests; current suite 18 passed (see `TEST_REPORT.md`)
-- [ ] Audit automatic expiration as a distinct persistent event
+- [x] PostgreSQL acceptance retains baseline booking tests; current suite 20 passed (see `TEST_REPORT.md`)
+- [x] Audit automatic expiration as a distinct persistent event; expired records are visible in owner-only booking history and verified in PostgreSQL tests
 - [ ] Confirm cancellation business policy; complete identity-provider integration and hosted CI
-- [ ] P1 read-only MCP; P1 RAG/pgvector citations/injection defenses/fallback/cost metrics; P2 ETL/data mart (deferred until P0 gates close)
+- [x] P1 read-only MCP with JWT authorization and three SELECT-only tools; verified through official MCP Streamable HTTP client
+- [x] P1 pgvector knowledge ingestion, role ACL, hybrid retrieval, citations, prompt-injection/low-evidence refusal and zero-LLM cost metrics; sample retrieval evaluation 3/3 top-1
+- [x] P2 idempotent ETL/data mart with daily fleet facts and bounded API/CLI rebuild
 
 - [x] Source checkpoint SHA-256 verified and archive listing readable (baseline checkpoint: `879948bea7e1fed0192ceda17df9e52571029dc142b096d3b77da59f108dd439`)
 - [x] Local Git repository on `development`; initial commit `c31b5e0`; no remote configured
@@ -56,9 +58,11 @@ Current status: local business acceptance is verified. GitHub hosted CI and clou
 - [x] Customer/admin JWT enforcement, booking ownership, confirmation/cancellation idempotency and persistent audit — PostgreSQL tests pass.
 - [x] Trip update/cancel lifecycle, occupied-seat reduction guard and transactional audit — PostgreSQL tests pass.
 - [x] React/TypeScript/Tailwind trip search, seat selection, hold/confirm/cancel, admin trip create UI — production build passes; no E2E token/provider test.
+- [x] React fleet maintenance dashboard for admin vehicle registration, driver inspections and mechanic work-order updates — production build passes; authenticated browser E2E remains unrun.
 - [x] Configurable CORS allowlist for local UI origin — preflight test passes.
-- [ ] Booking history API — not implemented; UI states this explicitly.
-- [ ] MCP, RAG/pgvector, ingestion/evaluation, prompt injection controls, ETL/data mart — not implemented.
+- [x] Owner-scoped booking history API (`GET /holds`) includes held, booked, expired and cancelled records.
+- [x] CMMS fleet registry, driver inspection, defect capture, automatic work-order creation, mechanic assignment/completion and transactional audit — migration 0004, covered by PostgreSQL acceptance test.
+- [x] MCP, RAG/pgvector, ingestion/evaluation, prompt injection controls, ETL/data mart — local acceptance verified; see `TEST_REPORT.md`.
 - [ ] Azure/Cloudflare deployment, hosted CI, load/failure/backup restore — not tested.
 
 The current frontend requires a bearer token issued by an external trusted identity provider. It stores the token only in memory. Fare currency/scale remains unspecified by the API and UI labels the raw integer minor units without inventing a currency.

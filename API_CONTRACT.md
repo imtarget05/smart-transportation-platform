@@ -1,11 +1,21 @@
 # API contract
 
 - `GET /health` verifies database connectivity.
+- `POST /fleet/vehicles` registers a vehicle and requires the `admin` role. `GET /fleet/vehicles` lists the active fleet for admin, driver or mechanic roles.
+- `POST /fleet/inspections` records an odometer reading, checklist and driver notes. A submitted defect automatically creates one open work order. Admin, driver and mechanic roles may submit inspections; drivers can only read their own inspection history at `GET /fleet/inspections`.
+- `GET /fleet/work-orders` lists work orders for admin/mechanic roles and supports `status_filter=open|in_progress|completed`. `PATCH /fleet/work-orders/{id}` assigns a mechanic and updates status. Completed work orders cannot be reopened.
+- Fleet registration, inspection submission and work-order updates write transactional audit events. Defect, inspection and work-order creation is atomic.
 - `POST /trips` creates a trip and requires a valid bearer JWT with role `admin`. `PATCH /trips/{trip_id}` updates trip fields; seat count cannot be reduced below an occupied seat. `POST /trips/{trip_id}/cancel` cancels a trip without confirmed bookings and cancels outstanding holds. Repeated trip cancellation is idempotent. `GET /trips?origin=&destination=` searches scheduled trips publicly; `GET /trips/{trip_id}` retrieves a trip including its status.
 - `GET /trips/{trip_id}/availability` returns free seat numbers.
 - `POST /trips/{trip_id}/holds` requires role `customer` and takes `{seat_number}`; owner identity comes from validated token `sub`.
 - `POST /holds/{hold_id}/confirm` confirms an unexpired owned hold; owner retries after success are idempotent.
 - `POST /holds/{hold_id}/cancel` cancels an active owned hold or booking. Repeated cancellation is idempotent.
+- `GET /holds` lists only the authenticated customer's hold and booking history, including active, booked, expired and cancelled records.
+- Expiring a hold during a seat claim, confirmation or cancellation writes a persistent `hold.expired` audit event in the same transaction as the status transition.
 - Expected errors include 401 for invalid/missing credentials on protected endpoints, 403 for role mismatch, 404 for missing/non-owned resources, 409 for unavailable/expired claims, and 422 for invalid data.
 - Authentication requires `JWT_SECRET` (minimum 32 characters), `JWT_ISSUER`, `JWT_AUDIENCE`, `OAUTH_AUTHORIZATION_URL` and `OAUTH_TOKEN_URL`. The API validates HS256, issuer, audience, expiry, subject and `customer`/`admin` role claims. It does not issue tokens.
 - Browser CORS origins use comma-separated `CORS_ALLOWED_ORIGINS` (local default `http://localhost:5173`). Credentials/cookies are disabled; allowlisted origins may send Authorization and Content-Type headers. CORS is not authentication.
+- `POST /fleet/knowledge/documents` ingests a maintenance knowledge document (admin only); `GET /fleet/knowledge/documents` lists only documents visible to the caller's role. Ingestion chunks text and stores 384-dimensional local feature-hashing vectors in pgvector.
+- `POST /fleet/knowledge/query` performs role-filtered vector plus full-text retrieval. Responses include citations, refuse prompt-injection patterns and low-evidence queries, and report retrieval/LLM token/cost metrics. The local demo is extractive and uses no generation model (LLM tokens and estimated inference cost are zero).
+- `POST /fleet/analytics/rebuild` upserts vehicle/day aggregates (admin only, at most 366 calendar days); `GET /fleet/analytics/daily` reads facts for a bounded date range. `etl.py --start YYYY-MM-DD --end YYYY-MM-DD` runs the same idempotent ETL from the CLI.
+- A separate MCP Streamable HTTP server listens at `/mcp` (Compose: `http://localhost:8003/mcp`). It verifies the configured HS256 JWT issuer/audience and exposes `list_fleet_vehicles`, `get_vehicle_maintenance_summary` (fleet:read), and `search_work_orders` (workshop:read). All MCP tools are SELECT-only; customer identities cannot read workshop details.

@@ -1,9 +1,10 @@
 from alembic import context
 from sqlalchemy import engine_from_config, pool
-from app import Base
+from app import Base, settings
 
 config = context.config
 target_metadata = Base.metadata
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 def run_migrations_offline():
     context.configure(url=config.get_main_option("sqlalchemy.url"), target_metadata=target_metadata, literal_binds=True)
