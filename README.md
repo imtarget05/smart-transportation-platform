@@ -2,6 +2,8 @@
 
 Python 3.12, FastAPI, SQLAlchemy, Alembic and PostgreSQL backend with a React, TypeScript and Tailwind web client. This is a local portfolio simulation using synthetic data.
 
+See the [fleet-maintenance data-integrity case study](docs/CASE_STUDY.md), [interview guide](docs/INTERVIEW.md), and [handoff with exact test evidence](docs/HANDOFF.md).
+
 ## Run the backend
 
 Copy `.env.example` to `.env`, replace `JWT_SECRET` with a random key of at least 32 characters, and configure the issuer, audience, and authorization/token URLs for a trusted identity provider. The API validates bearer tokens and does not issue them. Then run:
